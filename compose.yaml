@@ -1,0 +1,62 @@
+name: mcp-agentes-lab
+services:
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: lab
+      RABBITMQ_DEFAULT_PASS: lab-only
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  api:
+    build: .
+    command: uvicorn app.api:app --host 0.0.0.0 --port 8080
+    environment:
+      DB_PATH: /data/lab.db
+      AMQP_URL: amqp://lab:lab-only@rabbitmq:5672/%2F
+      APPROVAL_TOKEN: ${APPROVAL_TOKEN:-demo-approval-token}
+    volumes:
+      - app-data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+  worker:
+    build: .
+    command: python -m app.worker
+    environment:
+      DB_PATH: /data/lab.db
+      AMQP_URL: amqp://lab:lab-only@rabbitmq:5672/%2F
+      CATALOG_URL: http://catalog:8000/mcp
+      ACCESS_URL: http://access:8000/mcp
+    volumes:
+      - app-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      catalog:
+        condition: service_started
+      access:
+        condition: service_started
+  catalog:
+    build: .
+    command: python -m app.mcp_catalog
+    environment:
+      DB_PATH: /data/lab.db
+  access:
+    build: .
+    command: python -m app.mcp_access
+    environment:
+      DB_PATH: /data/lab.db
+    volumes:
+      - app-data:/data
+volumes:
+  app-data:
+  rabbit-data:
